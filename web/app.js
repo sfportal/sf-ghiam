@@ -81,11 +81,25 @@
       E.status.textContent = "Máy tính sẵn sàng"; E.status.className = "pill ok";
     } catch {
       server = { whisper: false, claude: false, diarize: false };
-      E.status.textContent = "Không kết nối được máy tính"; E.status.className = "pill bad";
+      webOnly();
     }
     if (!SR) E.engine.querySelector('[value="browser"]').disabled = true;
     if (!server.whisper && SR) E.engine.value = "browser";
     hints();
+  }
+  // Bản chạy thẳng trên web (GitHub Pages): không có máy chủ, chép lời bằng nhận dạng giọng nói của trình duyệt.
+  function webOnly() {
+    document.body.classList.add("web-only");
+    $("webNote").hidden = false;
+    E.engine.value = "browser";
+    E.src.value = "mic";
+    E.live.dataset.empty = "Bấm nút đỏ, cho phép dùng micro rồi nói. Chữ sẽ hiện ngay ở đây. Bấm Dừng để có ghi chú tóm tắt.";
+    if (SR) { E.status.textContent = "Bản dùng thử trên web"; E.status.className = "pill ok"; }
+    else {
+      E.status.textContent = "Trình duyệt chưa hỗ trợ"; E.status.className = "pill bad";
+      $("webNote").innerHTML += "<br><b>Trình duyệt này không có nhận dạng giọng nói.</b> Hãy mở bằng Chrome (máy tính, Android) hoặc Safari (iPhone).";
+      E.recBtn.disabled = true;
+    }
   }
   function hints() {
     E.engineHint.textContent = E.engine.value === "whisper"

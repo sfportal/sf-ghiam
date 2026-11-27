@@ -155,3 +155,8 @@ textarea{flex:1;min-height:52vh;resize:vertical;font-size:15px;line-height:1.6;m
 }
 
 .live .unclear{color:var(--muted);font-style:italic;font-size:14px}
+
+.web-note{background:rgba(13,148,136,.08);border:1px solid rgba(13,148,136,.25);border-radius:12px;padding:10px 14px;font-size:13.5px;margin-bottom:12px;line-height:1.55}
+.web-note a{color:var(--accent);font-weight:600}
+.web-only #saveBtn,.web-only #finalBtn,.web-only .more,.web-only #spk,.web-only #spk + *{display:none!important}
+.web-only .field:has(#spk){display:none}
