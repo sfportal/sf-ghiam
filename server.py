@@ -378,7 +378,10 @@ def main():
     print("=" * 60)
     print(" Ghi âm & chép lời đang chạy")
     print(f"   Trên máy này : http://localhost:{PORT}")
-    print(f"   Trên điện thoại (cùng Wi-Fi): https://{ip}:{HTTPS_PORT}")
+    if os.path.exists("/.dockerenv"):  # trong Docker, IP in ra là của container, không dùng được từ điện thoại
+        print(f"   Trên điện thoại (cùng Wi-Fi): https://<IP của máy chạy Docker>:{HTTPS_PORT}")
+    else:
+        print(f"   Trên điện thoại (cùng Wi-Fi): https://{ip}:{HTTPS_PORT}")
     print(f"   Chạy Whisper bằng: {'MLX (chip Mac)' if USE_MLX else DEVICE.upper()}")
     print(f"   Tóm tắt bằng Claude: {'BẬT' if API_KEY else 'TẮT (chưa có ANTHROPIC_API_KEY trong .env)'}")
     print("   Dừng: bấm Ctrl+C")
