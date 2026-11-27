@@ -25,8 +25,8 @@ Trên máy chỉ có CPU (Windows/Linux thường) app vẫn chạy được, ch
 **Mac / Linux**
 ```bash
 # Mac: brew install ffmpeg   |   Ubuntu: sudo apt install ffmpeg python3-venv
-git clone <địa chỉ kho này> ghi-am-realtime
-cd ghi-am-realtime
+git clone https://github.com/sfportal/sf-ghiam.git
+cd sf-ghiam
 ./install.sh
 ```
 
