@@ -4,6 +4,9 @@
 
 ![Giao diện hội thoại](docs/giao-dien.png)
 
+**Dùng thử ngay, không cần cài:** https://sfportal.github.io/sf-ghiam/
+Bản này chép lời bằng nhận dạng giọng nói của trình duyệt (Chrome máy tính, Android; Safari iPhone), chưa tách người nói. Muốn chính xác hơn, tách hội thoại và giữ giọng nói riêng tư, hãy cài bản đầy đủ theo hướng dẫn bên dưới.
+
 ## Tính năng
 - Bấm một nút để ghi; chữ hiện sau vài giây (máy Mac chip M: khoảng 4 đến 6 giây).
 - Chọn ngôn ngữ, đổi được ngay khi đang ghi.
