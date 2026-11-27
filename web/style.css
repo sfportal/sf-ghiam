@@ -1,0 +1,157 @@
+:root{
+  --bg:#f3f5f9;--bg2:#e9eef6;--card:#ffffff;--text:#0f172a;--muted:#64748b;--line:#e2e8f0;
+  --accent:#0d9488;--accent2:#22c55e;--rec:#ef4444;--radius:20px;
+  --shadow:0 1px 2px rgba(15,23,42,.04),0 8px 30px rgba(15,23,42,.06);
+  --s0:#0d9488;--s1:#7c3aed;--s2:#ea580c;--s3:#2563eb;--s4:#db2777;--s5:#ca8a04;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#0b1220;--bg2:#0f1a2e;--card:#111a2b;--text:#e6ebf3;--muted:#8fa0b8;--line:#1f2b40;
+    --accent:#2dd4bf;--shadow:0 1px 2px rgba(0,0,0,.3),0 10px 30px rgba(0,0,0,.35);
+    --s0:#2dd4bf;--s1:#a78bfa;--s2:#fb923c;--s3:#60a5fa;--s4:#f472b6;--s5:#facc15}
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;color:var(--text);font:16px/1.55 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;
+  background:radial-gradient(1200px 600px at 10% -10%,rgba(13,148,136,.10),transparent 60%),
+             radial-gradient(900px 500px at 110% 0%,rgba(124,58,237,.08),transparent 60%),var(--bg);
+  padding-bottom:env(safe-area-inset-bottom)}
+button{font:inherit;font-size:14px;border:0;border-radius:12px;padding:9px 14px;background:var(--accent);color:#fff;cursor:pointer;transition:.15s}
+button:hover:not(:disabled){filter:brightness(1.05);transform:translateY(-1px)}
+button.ghost{background:transparent;color:var(--text);border:1px solid var(--line)}
+button:disabled{opacity:.4;cursor:not-allowed}
+input,select,textarea{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:12px;padding:10px 12px;width:100%}
+select{color:var(--text);background:var(--card)}
+.hint{color:var(--muted);font-size:13px;margin:6px 0 0}
+.grow{flex:1}
+[hidden]{display:none!important}
+
+/* thanh trên */
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:1280px;margin:0 auto;padding:18px 20px 10px}
+.brand{display:flex;align-items:center;gap:12px}
+.brand b{font-size:18px;display:block;line-height:1.2}
+.brand small{color:var(--muted);font-size:12.5px}
+.logo{width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,var(--accent),#7c3aed);display:flex;align-items:center;justify-content:center;gap:3px}
+.logo i{width:3px;border-radius:2px;background:#fff;height:10px}
+.logo i:nth-child(2){height:20px}.logo i:nth-child(3){height:14px}.logo i:nth-child(4){height:8px}
+.pill{font-size:12.5px;padding:5px 11px;border-radius:999px;background:var(--line);color:var(--muted);white-space:nowrap}
+.pill.ok{background:rgba(13,148,136,.12);color:var(--accent)}
+.pill.bad{background:rgba(239,68,68,.12);color:var(--rec)}
+
+/* bố cục */
+.layout{max-width:1280px;margin:0 auto;padding:6px 16px 40px;display:grid;grid-template-columns:380px 1fr;gap:16px;align-items:start}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+.recorder{padding:18px;position:sticky;top:12px}
+.result{padding:8px 18px 14px;min-height:72vh;display:flex;flex-direction:column}
+.title-input{font-size:16px;font-weight:600;border-color:transparent;background:var(--bg);padding:12px 14px}
+.title-input:focus{outline:none;border-color:var(--accent)}
+
+/* sân khấu ghi âm */
+.stage{position:relative;display:flex;flex-direction:column;align-items:center;padding:18px 0 6px}
+#wave{width:100%;height:84px;display:block}
+.rec{position:relative;width:96px;height:96px;border-radius:50%;padding:0;margin-top:-6px;
+  background:radial-gradient(circle at 35% 30%,#ff7a7a,var(--rec) 60%);box-shadow:0 10px 30px rgba(239,68,68,.35)}
+.rec .ico{position:absolute;inset:0;margin:auto;width:30px;height:30px;border-radius:50%;background:#fff;transition:.25s}
+.rec .ring{position:absolute;inset:-8px;border-radius:50%;border:2px solid rgba(239,68,68,.35);opacity:0}
+.rec.on{background:radial-gradient(circle at 35% 30%,#475569,#1e293b 70%);box-shadow:0 10px 30px rgba(15,23,42,.35)}
+.rec.on .ico{width:26px;height:26px;border-radius:7px}
+.rec.on .ring{animation:ripple 2s infinite;opacity:1}
+.rec.on .ring.r2{animation-delay:1s}
+@keyframes ripple{0%{transform:scale(.9);opacity:.8;border-color:rgba(239,68,68,.6)}100%{transform:scale(1.45);opacity:0}}
+.timer{font-size:34px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:12px;letter-spacing:.5px}
+.rec-state{color:var(--muted);font-size:13.5px;min-height:20px;text-align:center}
+.rec-state.recording{color:var(--rec)}
+.rec-state.recording::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--rec);margin-right:6px;animation:blink 1.2s infinite}
+@keyframes blink{50%{opacity:.2}}
+
+/* lựa chọn */
+.field{margin-top:16px}
+.field label{display:flex;justify-content:space-between;align-items:baseline;font-size:13.5px;font-weight:600;margin-bottom:6px}
+.field label em{font-style:normal;font-weight:400;color:var(--muted);font-size:12px}
+.seg{display:flex;background:var(--bg);border-radius:12px;padding:3px;gap:2px}
+.seg button{flex:1;background:transparent;color:var(--muted);padding:8px 4px;border-radius:9px;font-size:13.5px;white-space:nowrap}
+.seg button:first-child{flex:1.7}
+.seg button.on{background:var(--card);color:var(--text);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.seg button:hover{transform:none}
+.more{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
+.more summary{cursor:pointer;color:var(--muted);font-size:13.5px;list-style:none}
+.more summary::before{content:"⚙︎  "}
+.row{display:flex;flex-direction:column;gap:4px;margin-top:12px;font-size:13px;color:var(--muted)}
+
+/* tab */
+.tabs{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--line);padding:6px 0 0;margin-bottom:12px}
+.tabs button{background:transparent;color:var(--muted);border-radius:0;padding:10px 12px;border-bottom:2px solid transparent;font-weight:600}
+.tabs button.on{color:var(--text);border-bottom-color:var(--accent)}
+.tabs button:hover{transform:none}
+.queue{font-size:12.5px;color:var(--muted)}
+.tab{flex:1;display:flex;flex-direction:column;min-height:0}
+
+/* tiến trình */
+.progress{display:flex;align-items:center;gap:12px;background:var(--bg);border-radius:12px;padding:10px 14px;margin-bottom:12px;font-size:13.5px}
+.progress .bar{flex:0 0 140px;height:6px;border-radius:6px;background:var(--line);overflow:hidden}
+.progress .bar i{display:block;height:100%;width:40%;border-radius:6px;background:linear-gradient(90deg,var(--accent),#7c3aed);animation:slide 1.4s infinite ease-in-out}
+@keyframes slide{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
+
+/* chữ trực tiếp */
+.live{flex:1;min-height:300px;max-height:62vh;overflow:auto;font-size:18px;line-height:1.7;white-space:pre-wrap;padding:4px 2px}
+.live:empty::before{content:attr(data-empty);color:var(--muted);font-size:15px}
+.live span{animation:fadein .4s}
+.live .pending{color:var(--muted)}
+.live .pending::after{content:"";display:inline-block;width:18px;height:6px;margin-left:4px;
+  background:radial-gradient(circle,var(--muted) 2px,transparent 2.5px) 0 0/6px 6px repeat-x;animation:dots 1s infinite}
+.live .interim{color:var(--muted)}
+@keyframes dots{50%{opacity:.3}}
+@keyframes fadein{from{opacity:0;transform:translateY(3px)}}
+
+/* người nói */
+.speakers{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.chip{display:flex;align-items:center;gap:8px;background:var(--bg);border-radius:999px;padding:4px 12px 4px 4px;font-size:13.5px}
+.chip input{border:0;padding:2px 0;width:auto;min-width:60px;max-width:150px;font-weight:600;background:transparent}
+.chip input:focus{outline:none;border-bottom:1px dashed var(--muted)}
+.chip small{color:var(--muted)}
+.av{width:28px;height:28px;border-radius:50%;flex:0 0 28px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:700}
+
+/* hội thoại */
+.dialog{flex:1;max-height:62vh;overflow:auto;display:flex;flex-direction:column;gap:14px;padding:2px 4px 8px}
+.turn{display:flex;gap:12px;animation:fadein .35s}
+.turn .av{width:36px;height:36px;flex-basis:36px;font-size:14px;margin-top:2px}
+.turn .body{flex:1;min-width:0}
+.turn .head{display:flex;align-items:center;gap:8px;font-size:13px}
+.turn .who{font-weight:700;border:0;padding:0 18px 0 0;width:auto;background:transparent;cursor:pointer;font-size:13.5px;appearance:none;-webkit-appearance:none;
+  background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);
+  background-position:calc(100% - 7px) 55%,calc(100% - 3px) 55%;background-size:4px 4px;background-repeat:no-repeat}
+.turn .time{color:var(--muted);cursor:pointer;font-variant-numeric:tabular-nums;font-size:12.5px}
+.turn .time:hover{color:var(--accent);text-decoration:underline}
+.turn .text{margin-top:3px;padding:10px 14px;background:var(--bg);border-radius:4px 16px 16px 16px;font-size:16.5px;line-height:1.6;outline:none}
+.turn .text:focus{box-shadow:0 0 0 2px var(--accent) inset}
+.turn.playing .text{box-shadow:0 0 0 2px var(--accent) inset}
+#player{width:100%;margin-top:10px;height:40px}
+
+/* ghi chú */
+.notes-tools{display:flex;gap:8px;flex-wrap:wrap}
+textarea{flex:1;min-height:52vh;resize:vertical;font-size:15px;line-height:1.6;margin-top:10px;font-family:inherit}
+
+/* thao tác */
+.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+.dl{position:relative}
+.menu{position:absolute;bottom:44px;right:0;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:6px;display:flex;flex-direction:column;min-width:170px;z-index:5}
+.menu button{background:transparent;color:var(--text);text-align:left}
+.menu button:hover{background:var(--bg);transform:none}
+.save-msg{word-break:break-all}
+
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(90px);background:#0f172a;color:#fff;padding:11px 18px;border-radius:12px;font-size:14px;opacity:0;transition:.25s;max-width:92vw;z-index:9;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+@media (max-width:900px){
+  .layout{grid-template-columns:1fr}
+  .recorder{position:static}
+  .result{min-height:auto}
+  .live,.dialog{max-height:none;min-height:220px}
+}
+@media (max-width:480px){
+  .top{padding:14px 14px 6px}
+  .layout{padding:4px 10px 30px;gap:12px}
+  .seg button{font-size:12.5px}
+  .turn .text{font-size:16px}
+}
+
+.live .unclear{color:var(--muted);font-style:italic;font-size:14px}
