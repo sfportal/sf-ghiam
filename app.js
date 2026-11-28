@@ -109,8 +109,8 @@
     E.srcHint.textContent = v === "mic"
       ? "Tiếng phát ra tai nghe (video, họp online) không vào micro được. Muốn ghi tiếng đó, chọn mục có “tiếng phát trên máy”."
       : "Khi bấm ghi, Chrome hỏi chia sẻ gì: chọn tab đang phát (hoặc cả màn hình) và bật “Chia sẻ âm thanh”. Chỉ dùng được trên Chrome máy tính.";
-    E.sumHint.textContent = server.claude
-      ? "Tóm tắt bằng Claude."
+    E.sumHint.textContent = server.ai
+      ? `Ghi chú cuộc họp do ${server.ai_by} tự viết sau khi dừng ghi.`
       : "Tóm tắt đơn giản ngay trên máy (chưa dùng AI). Muốn hay hơn: bấm “Sao chép để hỏi Claude” rồi dán vào Claude.";
   }
   E.engine.addEventListener("change", hints);
@@ -157,20 +157,54 @@
   drawWave(0);
 
   // ---------- chữ trực tiếp ----------
-  function addLive(text, cls) {
-    const span = document.createElement("span");
-    if (cls) span.className = cls;
-    span.textContent = text;
-    E.live.append(span, document.createTextNode(" "));
-    E.live.scrollTop = E.live.scrollHeight;
-    return span;
+  // ---------- chữ trực tiếp: chia theo người nói, xuống đoạn ----------
+  function liveInit() {
+    E.live.innerHTML = "";
+    const tail = document.createElement("div");
+    tail.className = "live-tail";
+    E.live.append(tail);
+    st.live = { turns: [], last: null, tail };
   }
+  // trả về đoạn văn (<p>) đang viết của người nói này, tạo lượt / đoạn mới khi cần
+  function livePara(speaker, newPara, at) {
+    const L = st.live;
+    const spk = speaker ?? (L.last ? L.last.speaker : 0);
+    const now = at || Date.now();  // at = lúc đoạn âm thanh bắt đầu
+    if (!L.last || L.last.speaker !== spk) {
+      const el = document.createElement("div");
+      el.className = "turn";
+      el.innerHTML = `<span class="av" style="background:${color(spk)}">${spk + 1}</span>
+        <div class="body"><div class="head"><b class="who-l" style="color:${color(spk)}">Người ${spk + 1}</b>
+        <span class="time">${fmt(now - st.t0)}</span></div><div class="text"></div></div>`;
+      E.live.insertBefore(el, L.tail);
+      const turn = { speaker: spk, start: Math.max(0, (now - st.t0) / 1000), end: 0, text: "" };
+      L.turns.push(turn);
+      L.last = { speaker: spk, box: el.querySelector(".text"), p: null, turn };
+    }
+    const cur = L.last;
+    if (!cur.p || newPara || cur.p.textContent.length > 300) {
+      cur.p = document.createElement("p");
+      cur.box.append(cur.p);
+      if (cur.turn.text) cur.turn.text += "\n\n";
+    }
+    return cur;
+  }
+  function liveAdd(text, speaker, newPara, at) {
+    const cur = livePara(speaker, newPara, at);
+    const sep = cur.p.textContent ? " " : "";
+    cur.p.append(sep + text);
+    cur.turn.text += sep + text;
+    cur.turn.end = (Date.now() - st.t0) / 1000;
+    E.live.scrollTop = E.live.scrollHeight;
+  }
+  const liveText = () => (st?.live ? st.live.turns.map((t) => t.text).join("\n\n") : "");
   function unclearCount() {
     st.unclear = (st.unclear || 0) + 1;
     if (st.unclear === 3) toast("Máy nghe được tiếng nhưng không rõ lời. Hãy nói gần hơn, hoặc kiểm tra micro trong Cài đặt thêm.", 6000);
   }
   function showQueue() {
     E.queue.textContent = st && st.pending > 0 ? `Đang chép ${st.pending} đoạn…` : "";
+    if (st?.live) st.live.tail.classList.toggle("busy", st.pending > 0);
   }
 
   function startChunkLoop() {
@@ -184,7 +218,7 @@
       rec.ondataavailable = (e) => e.data.size && parts.push(e.data);
       rec.onstop = () => {
         const blob = new Blob(parts, { type: rec.mimeType || MIME });
-        if (blob.size > 2000) sendChunk(blob);
+        if (blob.size > 2000) sendChunk(blob, startedAt);
         if (st && st.recording) begin();
       };
       rec.start(); startedAt = Date.now();
@@ -200,21 +234,23 @@
     st.stopChunks = () => rec && rec.state === "recording" && rec.stop();
   }
 
-  function sendChunk(blob) {
-    const ph = addLive("", "pending");
+  function sendChunk(blob, at) {
     const lang = getLang();
     st.pending++; showQueue();
     st.chain = st.chain.then(async () => {
       try {
         const r = await fetch("/api/chunk", {
           method: "POST", body: blob, signal: AbortSignal.timeout(120000),
-          headers: { "X-Lang": lang },
+          headers: { "X-Lang": lang, "X-Session": String(st.t0), "X-Speakers": getSpk() },
         });
         const j = await r.json();
-        if (j.text) { ph.textContent = j.text; ph.className = ""; st.lastText += " " + j.text; }
-        else if (j.heard > 0.8) { ph.textContent = "(có tiếng nhưng nghe không rõ)"; ph.className = "unclear"; unclearCount(); }
-        else ph.remove();
-      } catch { ph.textContent = "[mất một đoạn do lỗi kết nối]"; ph.className = ""; }
+        if (j.text) { liveAdd(j.text, j.speaker, j.lead > 1.0, at + (j.lead || 0) * 1000); st.lastText += " " + j.text; }
+        else if (j.heard > 0.8) {
+          const cur = livePara(null, false);
+          const u = document.createElement("span"); u.className = "unclear"; u.textContent = " (có tiếng nhưng nghe không rõ)";
+          cur.p.append(u); unclearCount();
+        }
+      } catch { liveAdd("[mất một đoạn do lỗi kết nối]", null, false); }
       st.pending--; showQueue();
     });
   }
@@ -222,16 +258,22 @@
   function startBrowserSR() {
     const r = new SR();
     r.lang = SR_LANG[getLang()]; r.continuous = true; r.interimResults = true;
-    let interim = null;
+    let interim = null, lastFinal = Date.now();
     r.onresult = (e) => {
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const res = e.results[i], text = res[0].transcript.trim();
-        if (!interim) interim = addLive("", "interim");
-        interim.textContent = text;
+        if (!interim) {
+          const pause = Date.now() - lastFinal > 1500;  // ngừng nói lâu: sang đoạn mới
+          const cur = livePara(0, pause && st.live.turns.length > 0);
+          interim = document.createElement("span"); interim.className = "interim";
+          cur.p.append(interim);
+        }
+        interim.textContent = (interim.previousSibling || interim.previousElementSibling ? " " : "") + text;
         if (res.isFinal) {
-          interim.className = "";
-          interim.textContent = text.charAt(0).toUpperCase() + text.slice(1) + ".";
-          interim = null;
+          const t = text.charAt(0).toUpperCase() + text.slice(1) + ".";
+          interim.remove(); interim = null;
+          liveAdd(t, 0, false);
+          lastFinal = Date.now();
         }
       }
       E.live.scrollTop = E.live.scrollHeight;
@@ -295,14 +337,15 @@
 
     // dọn kết quả cũ
     doc = null;
-    E.live.innerHTML = ""; E.live.hidden = false;
+    E.live.hidden = false;
     E.dialog.hidden = true; E.dialog.innerHTML = ""; E.speakers.hidden = true;
-    E.notes.value = ""; E.saveMsg.textContent = ""; E.player.hidden = true;
+    setNotes(""); E.saveMsg.textContent = ""; E.player.hidden = true;
     showTab("talk");
 
     st = { stream, tracks, ac, recording: true, t0: Date.now(), engine: E.engine.value,
       pending: 0, chain: Promise.resolve(), lastText: "", levelNow: 0, peak: 0.02, quietMs: 0, full: [], fullBlob: null };
 
+    liveInit();
     const full = new MediaRecorder(stream, MIME ? { mimeType: MIME } : undefined);
     full.ondataavailable = (e) => e.data.size && st.full.push(e.data);
     full.start(1000);
@@ -355,10 +398,10 @@
 
     await new Promise((r) => setTimeout(r, 300));
     await st.chain;
-    E.live.querySelectorAll(".interim,.pending").forEach((n) => (n.className = ""));
+    E.live.querySelectorAll(".interim").forEach((n) => (n.className = ""));
     setDone(true);
     if (server.whisper) await finalize();
-    else { doc = { turns: [{ speaker: 0, start: 0, end: st.duration / 1000, text: E.live.innerText.trim() }], names: ["Người 1"] }; render(); await summarize(); }
+    else { doc = liveDoc(); render(); await summarize(); }
   }
 
   function setDone(on) {
@@ -391,7 +434,7 @@
       toast(n > 1 ? `Đã tách thành hội thoại của ${n} người. Bấm vào tên để đổi.` : "Đã chép lại xong");
     } catch (e) {
       toast("Hoàn thiện chưa được: " + e.message + ". Đang giữ bản chép trực tiếp.", 5000);
-      doc = { turns: [{ speaker: 0, start: 0, end: st.duration / 1000, text: E.live.innerText.trim() }], names: ["Người 1"] };
+      doc = liveDoc();
       render();
     }
     E.progress.hidden = true;
@@ -399,6 +442,12 @@
     await summarize();
   }
   E.finalBtn.addEventListener("click", finalize);
+
+  function liveDoc() {
+    const turns = (st.live?.turns || []).filter((t) => t.text.trim()).map((t) => ({ ...t, end: t.end || t.start + 1 }));
+    const n = Math.max(1, ...turns.map((t) => t.speaker + 1));
+    return { turns: turns.length ? turns : [{ speaker: 0, start: 0, end: 1, text: "" }], names: Array.from({ length: n }, (_, i) => `Người ${i + 1}`) };
+  }
 
   // ---------- hiển thị hội thoại ----------
   const fmtS = (s) => fmt(s * 1000);
@@ -425,7 +474,6 @@
         c.querySelector(".av").textContent = initials(doc.names[i]);
         renderTurns();
       });
-      inp.addEventListener("change", summarize);
       E.speakers.append(c);
     });
     renderTurns();
@@ -446,7 +494,7 @@
       el.querySelector(".who").addEventListener("change", (e) => {
         if (e.target.value === "new") { doc.names.push(`Người ${doc.names.length + 1}`); t.speaker = doc.names.length - 1; }
         else t.speaker = +e.target.value;
-        render(); summarize();
+        render();
       });
       el.querySelector(".time").addEventListener("click", () => {
         E.player.currentTime = t.start; E.player.play();
@@ -467,7 +515,7 @@
 
   const dialogText = (withTime = true) => doc
     ? doc.turns.map((t) => `${withTime ? "[" + fmtS(t.start) + "] " : ""}${doc.names[t.speaker]}: ${t.text.trim()}`).join("\n\n")
-    : E.live.innerText.trim();
+    : liveText();
 
   // ---------- tóm tắt ----------
   function header() {
@@ -482,18 +530,66 @@
     }
     return h + "\n";
   }
+  // ---------- hiển thị ghi chú (Markdown đơn giản) ----------
+  const esc = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const inline = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*(?!\s)(.+?)\*/g, "$1<i>$2</i>")
+    .replace(/_(.+?)_/g, "<i>$1</i>").replace(/`(.+?)`/g, "<code>$1</code>");
+  function md(text) {
+    const L = text.split("\n"); let h = "", list = null;
+    const close = () => { if (list) { h += `</${list}>`; list = null; } };
+    for (let i = 0; i < L.length; i++) {
+      const l = L[i];
+      if (/^\s*\|.*\|\s*$/.test(l)) {           // bảng
+        close(); const rows = [];
+        while (i < L.length && /^\s*\|.*\|\s*$/.test(L[i])) rows.push(L[i++]);
+        i--;
+        const cells = (r) => r.trim().replace(/^\||\|$/g, "").split("|").map((c) => inline(c.trim()));
+        const body = rows.filter((r) => !/^\s*\|[\s:|-]+\|\s*$/.test(r));
+        h += "<table><thead><tr>" + cells(body[0]).map((c) => `<th>${c}</th>`).join("") + "</tr></thead><tbody>" +
+          body.slice(1).map((r) => "<tr>" + cells(r).map((c) => `<td>${c}</td>`).join("") + "</tr>").join("") + "</tbody></table>";
+      } else if (/^#{1,4}\s/.test(l)) { close(); const n = l.match(/^#+/)[0].length; h += `<h${n}>${inline(l.replace(/^#+\s*/, ""))}</h${n}>`; }
+      else if (/^\s*[-*]\s+\[( |x)\]\s+/.test(l)) { if (list !== "ul") { close(); h += '<ul class="todo">'; list = "ul"; }
+        h += `<li>${l.includes("[x]") ? "☑" : "☐"} ${inline(l.replace(/^\s*[-*]\s+\[( |x)\]\s+/, ""))}</li>`; }
+      else if (/^\s*[-*]\s+/.test(l)) { if (list !== "ul") { close(); h += "<ul>"; list = "ul"; } h += `<li>${inline(l.replace(/^\s*[-*]\s+/, ""))}</li>`; }
+      else if (/^\s*\d+[.)]\s+/.test(l)) { if (list !== "ol") { close(); h += "<ol>"; list = "ol"; } h += `<li>${inline(l.replace(/^\s*\d+[.)]\s+/, ""))}</li>`; }
+      else if (!l.trim()) close();
+      else { close(); h += `<p>${inline(l)}</p>`; }
+    }
+    close();
+    return h;
+  }
+  function setNotes(text) {
+    E.notes.value = text;
+    $("notesView").innerHTML = md(text);
+  }
+  E.notes.addEventListener("input", () => ($("notesView").innerHTML = md(E.notes.value)));
+  $("editNotes").addEventListener("click", () => {
+    const editing = E.notes.hidden;
+    E.notes.hidden = !editing; $("notesView").hidden = editing;
+    $("editNotes").textContent = editing ? "Xem" : "Sửa";
+  });
+
   async function summarize() {
     const text = dialogText(false);
-    if (!text) { E.notes.value = "_Chưa có lời nói nào được chép._"; return; }
-    if (server.claude) {
-      E.notes.value = "Claude đang tóm tắt…";
+    if (!text) { setNotes("_Chưa có lời nói nào được chép._"); return; }
+    if (server.ai) {
+      const secs = Math.max(20, Math.round(text.length / 120));
+      $("notesView").innerHTML = `<div class="progress"><div class="bar"><i></i></div><span>${server.ai_by} đang phân tích cuộc họp và viết ghi chú… (khoảng ${secs < 90 ? secs + " giây" : Math.round(secs / 60) + " phút"})</span></div>`;
+      E.sumBtn.disabled = true;
       try {
         const j = await (await fetch("/api/summarize", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) })).json();
-        if (j.markdown) { E.notes.value = header() + j.markdown; return; }
+        if (j.markdown) {
+          setNotes(header() + j.markdown + `\n\n_Ghi chú do ${j.by} viết từ bản chép tự động. Hãy đọc lại trước khi gửi._`);
+          E.sumBtn.disabled = false;
+          if (!$("tab-notes").hidden) return;
+          toast("Ghi chú cuộc họp đã xong, xem ở thẻ “Ghi chú & tóm tắt”");
+          return;
+        }
       } catch {}
-      toast("Claude chưa trả lời được, dùng tóm tắt đơn giản");
+      E.sumBtn.disabled = false;
+      toast("AI chưa viết được ghi chú, dùng tóm tắt đơn giản");
     }
-    E.notes.value = header() + window.simpleSummary(doc ? doc.turns.map((t) => t.text).join("\n") : text);
+    setNotes(header() + window.simpleSummary(doc ? doc.turns.map((t) => t.text).join("\n") : text));
   }
   E.sumBtn.addEventListener("click", summarize);
   E.copyPrompt.addEventListener("click", () => copy(

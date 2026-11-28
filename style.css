@@ -160,3 +160,29 @@ textarea{flex:1;min-height:52vh;resize:vertical;font-size:15px;line-height:1.6;m
 .web-note a{color:var(--accent);font-weight:600}
 .web-only #saveBtn,.web-only #finalBtn,.web-only .more,.web-only #spk,.web-only #spk + *{display:none!important}
 .web-only .field:has(#spk){display:none}
+
+/* chữ trực tiếp theo lượt nói, có xuống đoạn */
+.live{display:flex;flex-direction:column;gap:14px;white-space:normal}
+.live:empty::before{display:block}
+.live:has(.turn)::before{content:none}
+.live .turn .text p,.dialog .turn .text p{margin:0 0 .6em}
+.live .turn .text p:last-child{margin-bottom:0}
+.live .who-l{font-size:13.5px}
+.live-tail{min-height:8px}
+.live-tail.busy::after{content:"Đang chép…";color:var(--muted);font-size:13px;font-style:italic}
+.turn .text{white-space:pre-wrap}
+.live .turn .text{white-space:normal}
+
+/* ghi chú cuộc họp */
+.notes-view{flex:1;overflow:auto;max-height:62vh;margin-top:10px;padding:4px 2px;font-size:15.5px;line-height:1.65}
+.notes-view h1{font-size:22px;margin:4px 0 2px}
+.notes-view h2{font-size:16px;margin:22px 0 8px;padding-bottom:6px;border-bottom:1px solid var(--line);color:var(--accent)}
+.notes-view h3{font-size:15px;margin:14px 0 6px}
+.notes-view p{margin:6px 0}
+.notes-view ul,.notes-view ol{margin:6px 0;padding-left:22px}
+.notes-view li{margin:3px 0}
+.notes-view ul.todo{list-style:none;padding-left:4px}
+.notes-view table{width:100%;border-collapse:collapse;margin:8px 0;font-size:14.5px}
+.notes-view th,.notes-view td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+.notes-view th{background:var(--bg);font-weight:600}
+.notes-view code{background:var(--bg);padding:1px 6px;border-radius:6px;font-size:13px}

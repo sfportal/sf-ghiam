@@ -103,12 +103,14 @@
 
     <div id="tab-notes" class="tab" hidden>
       <div class="notes-tools">
-        <button id="sumBtn" class="ghost" disabled>Tóm tắt lại</button>
+        <button id="sumBtn" class="ghost" disabled title="Viết lại sau khi đổi tên người nói hoặc sửa chữ">Viết lại ghi chú</button>
         <button id="copyPrompt" class="ghost" disabled>Sao chép để hỏi Claude</button>
         <button id="copyNotes" class="ghost" disabled>Sao chép ghi chú</button>
+        <button id="editNotes" class="ghost">Sửa</button>
       </div>
       <p id="sumHint" class="hint"></p>
-      <textarea id="notes" placeholder="Sau khi dừng ghi, ghi chú sẽ hiện ở đây. Bạn sửa thoải mái."></textarea>
+      <div id="notesView" class="notes-view"><p class="hint">Sau khi dừng ghi, ghi chú cuộc họp sẽ tự hiện ở đây.</p></div>
+      <textarea id="notes" hidden placeholder="Ghi chú dạng Markdown, sửa thoải mái."></textarea>
     </div>
 
     <audio id="player" controls hidden></audio>
