@@ -45,7 +45,7 @@ def model(name):
 JUNK = ("subscribe", "đăng ký kênh", "đăng kí kênh", "ghiền mì gõ", "cảm ơn các bạn đã theo dõi",
         "hẹn gặp lại các bạn", "like và share", "bấm chuông", "la la school", "thanks for watching",
         "字幕", "请不吝点赞", "amara.org", "video mới nhất", "video tiếp theo", "theo dõi kênh",
-        "nhấn nút đăng ký")
+        "nhấn nút đăng ký", "ủng hộ kênh", "kênh của chúng mình")
 
 
 def junk(text):

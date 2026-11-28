@@ -22,6 +22,8 @@ import time
 import urllib.request
 
 import diarize
+
+online = diarize.OnlineSpeakers()
 from datetime import datetime
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -160,7 +162,7 @@ def transcribe(data: bytes, model_name: str, prompt: str = "", lane: str = "live
                 if gpu_state["fails"] >= 2:
                     print("[whisper] chip đồ họa kẹt nhiều lần, từ giờ chạy bằng CPU", flush=True)
         if lane == "live" and mlx_state["fails"] < 3:
-            res = mlx.call(req, 15 + secs)
+            res = mlx.call(req, 30 + secs)
             if res is None or "error" in res:
                 mlx_state["fails"] += 1
                 print(f"[mlx] lỗi lần {mlx_state['fails']}: {res}", flush=True)
@@ -206,26 +208,85 @@ def final_pass(data: bytes, lang: str, speakers: int):
 
 
 # ---------------- Claude summary ----------------
-SUMMARY_PROMPT = """Bạn là thư ký cuộc họp. Dưới đây là bản chép lời tự động (có thể sai chính tả, thiếu dấu câu) của một buổi ghi âm bằng tiếng Việt.
-Hãy viết ghi chú bằng tiếng Việt, dạng Markdown, gồm các mục:
-## Tóm tắt (3-6 câu)
-## Ý chính (gạch đầu dòng)
-## Quyết định đã chốt (nếu có)
-## Việc cần làm (ai, việc gì, hạn nếu có; nếu không rõ người thì ghi "chưa rõ")
-## Câu hỏi còn mở (nếu có)
-Chỉ dựa vào nội dung có trong bản chép, không bịa thêm. Sửa lỗi chính tả rõ ràng khi trích ý.
+SUMMARY_PROMPT = """Bạn là thư ký cuộc họp chuyên nghiệp. Dưới đây là bản chép lời tự động của một cuộc họp, mỗi đoạn có tên người nói (do máy nhận dạng, có thể sai chính tả hoặc nhầm người).
+Hãy viết GHI CHÚ CUỘC HỌP bằng tiếng Việt chuẩn mực, dạng Markdown, đúng các mục sau:
+
+## Tóm tắt điều hành
+3 đến 5 câu: cuộc họp bàn gì, kết quả chính.
+
+## Nội dung chính
+Chia theo từng chủ đề. Mỗi chủ đề một dòng in đậm, dưới đó là các gạch đầu dòng ý chính, ghi rõ ai nêu nếu biết (ví dụ: "Người 2 đề xuất...").
+
+## Quyết định đã thống nhất
+Gạch đầu dòng. Nếu không có, ghi "Chưa có quyết định rõ ràng."
+
+## Việc cần làm
+Bảng Markdown 4 cột: | Việc cần làm | Người phụ trách | Hạn | Ghi chú |. Không rõ thì ghi "Chưa rõ".
+
+## Vấn đề và rủi ro cần lưu ý
+
+## Câu hỏi còn mở
+
+## Bước tiếp theo
+
+Quy tắc: chỉ dựa vào nội dung trong bản chép, không bịa thêm số liệu, tên hay ngày tháng; sửa lỗi chính tả do máy nghe nhầm khi chắc chắn; câu ngắn gọn, văn phong công việc; mục nào không có nội dung thì ghi "Không có". Không viết lời mở đầu hay kết thúc ngoài các mục trên.
 
 Bản chép lời:
 \"\"\"
 {text}
 \"\"\""""
 
+PART_PROMPT = """Đây là phần {i}/{n} của bản chép lời một cuộc họp dài. Hãy ghi lại ngắn gọn bằng tiếng Việt, dạng gạch đầu dòng: các chủ đề đã bàn, ý chính (ghi ai nói), quyết định, việc cần làm (ai, việc gì, hạn), vấn đề và câu hỏi còn mở. Chỉ dựa vào nội dung bên dưới.
+
+\"\"\"
+{text}
+\"\"\""""
+
+LLM_REPO = os.environ.get("NOTES_MODEL", "mlx-community/Qwen3-8B-4bit")
+
+
+def _llm_ready():
+    if not IS_APPLE_SILICON or os.environ.get("USE_LOCAL_AI", "1") != "1":
+        return False
+    try:
+        import importlib.util
+        if importlib.util.find_spec("mlx_lm") is None:
+            return False
+        from huggingface_hub import snapshot_download
+        snapshot_download(LLM_REPO, local_files_only=True)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+LOCAL_AI = _llm_ready()
+
+
+class LLMWorker(Worker):
+    def _ensure(self):
+        if self.proc is None or self.proc.poll() is not None:
+            self.proc = subprocess.Popen([sys.executable, str(ROOT / "notes_llm.py"), LLM_REPO],
+                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+
+
+llm = LLMWorker("llm")
+
+
+def summarize_local(text: str) -> str:
+    try:
+        res = llm.call({"prompt": SUMMARY_PROMPT, "part_prompt": PART_PROMPT, "text": text}, 900)
+    finally:
+        llm.kill()  # trả lại ~5 GB bộ nhớ cho phần chép lời; lần sau nạp lại chỉ mất vài giây
+    if not res or "error" in res:
+        raise RuntimeError((res or {}).get("error", "AI trên máy không trả lời"))
+    return res["markdown"]
+
 
 def summarize_with_claude(text: str) -> str:
     body = json.dumps(
         {
             "model": CLAUDE_MODEL,
-            "max_tokens": 2000,
+            "max_tokens": 3000,
             "messages": [{"role": "user", "content": SUMMARY_PROMPT.format(text=text[:150000])}],
         }
     ).encode()
@@ -271,7 +332,7 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/api/status":
             return self._json(
-                {"whisper": True, "live_model": LIVE_MODEL, "final_model": FINAL_MODEL, "claude": bool(API_KEY), "diarize": diarize.available(), "fast": USE_MLX or DEVICE == "cuda"}
+                {"whisper": True, "live_model": LIVE_MODEL, "final_model": FINAL_MODEL, "claude": bool(API_KEY), "ai": bool(API_KEY) or LOCAL_AI, "ai_by": "Claude" if API_KEY else ("AI trên máy" if LOCAL_AI else ""), "diarize": diarize.available(), "fast": USE_MLX or DEVICE == "cuda"}
             )
         return super().do_GET()
 
@@ -281,18 +342,34 @@ class Handler(SimpleHTTPRequestHandler):
             if path == "/api/chunk":
                 prompt = urllib.request.unquote(self.headers.get("X-Prompt", ""))
                 lang = self.headers.get("X-Lang", "vi")
-                segs = transcribe(self._body(), LIVE_MODEL, prompt, "live", beam=1, lang=lang)
-                return self._json({"text": " ".join(s["text"] for s in segs), "heard": getattr(transcribe, "last_speech", 0)})
+                data = self._body()
+                wav = to_wav(data)
+                try:
+                    segs = transcribe(data, LIVE_MODEL, prompt, "live", beam=1, lang=lang, wav=wav)
+                    heard = getattr(transcribe, "last_speech", 0)
+                    spk = None
+                    if segs and diarize.available():
+                        try:
+                            spk = online.assign(self.headers.get("X-Session", "x"), wav, heard,
+                                                int(self.headers.get("X-Speakers", "0") or 0))
+                        except Exception as e:  # noqa: BLE001
+                            print("[người nói] lỗi", e, flush=True)
+                finally:
+                    os.unlink(wav)
+                return self._json({"text": " ".join(s["text"] for s in segs), "heard": heard, "speaker": spk,
+                                   "lead": segs[0]["start"] if segs else 0})
             if path == "/api/final":
                 lang = self.headers.get("X-Lang", "vi")
                 speakers = int(self.headers.get("X-Speakers", "0") or 0)
                 turns = final_pass(self._body(), lang, speakers)
                 return self._json({"turns": turns})
             if path == "/api/summarize":
-                if not API_KEY:
-                    return self._json({"error": "no_key"}, 400)
                 text = json.loads(self._body()).get("text", "")
-                return self._json({"markdown": summarize_with_claude(text)})
+                if API_KEY:
+                    return self._json({"markdown": summarize_with_claude(text), "by": "Claude"})
+                if LOCAL_AI:
+                    return self._json({"markdown": summarize_local(text), "by": "AI trên máy"})
+                return self._json({"error": "no_ai"}, 400)
             if path == "/api/save":
                 return self._save()
             return self._json({"error": "not_found"}, 404)
@@ -383,7 +460,7 @@ def main():
     else:
         print(f"   Trên điện thoại (cùng Wi-Fi): https://{ip}:{HTTPS_PORT}")
     print(f"   Chạy Whisper bằng: {'MLX (chip Mac)' if USE_MLX else DEVICE.upper()}")
-    print(f"   Tóm tắt bằng Claude: {'BẬT' if API_KEY else 'TẮT (chưa có ANTHROPIC_API_KEY trong .env)'}")
+    print(f"   Ghi chú cuộc họp: {'Claude' if API_KEY else ('AI trên máy (' + LLM_REPO + ')' if LOCAL_AI else 'tóm tắt đơn giản (chưa có AI)')}")
     print("   Dừng: bấm Ctrl+C")
     print("=" * 60, flush=True)
     try:

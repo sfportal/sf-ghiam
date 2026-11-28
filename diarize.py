@@ -42,6 +42,57 @@ def diarize(wav_path: str, num_speakers: int = 0, threshold: float = 0.6):
     return [(r.start, r.end, r.speaker) for r in res]
 
 
+class OnlineSpeakers:
+    """Nhận diện người nói ngay trong lúc ghi: mỗi đoạn âm thanh lấy "dấu vân giọng",
+    so với những người đã gặp trong buổi; giống thì gán cùng người, khác thì thêm người mới."""
+
+    def __init__(self, threshold=0.5):
+        self.threshold = threshold
+        self.ex = None
+        self.sessions = {}  # mã buổi -> {"cent": [vector], "n": [số đoạn], "last": người gần nhất, "t": giờ dùng}
+        self.lock = __import__("threading").Lock()
+
+    def _embed(self, audio, sr):
+        if self.ex is None:
+            self.ex = sherpa_onnx.SpeakerEmbeddingExtractor(
+                sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(EMB), num_threads=2))
+        st = self.ex.create_stream()
+        st.accept_waveform(sr, audio)
+        st.input_finished()
+        e = np.array(self.ex.compute(st), dtype=np.float32)
+        return e / (np.linalg.norm(e) + 1e-9)
+
+    def assign(self, session, wav_path, speech_secs, max_speakers=0):
+        import time as _t
+        with self.lock:
+            now = _t.time()
+            for k in [k for k, v in self.sessions.items() if now - v["t"] > 6 * 3600]:
+                del self.sessions[k]  # dọn buổi cũ
+            ss = self.sessions.setdefault(session, {"cent": [], "n": [], "last": 0, "t": now})
+            ss["t"] = now
+            if max_speakers == 1:
+                return 0
+            if speech_secs < 1.5 and ss["cent"]:
+                return ss["last"]  # đoạn quá ngắn, dấu vân giọng không đáng tin: coi như người vừa nói
+            audio, sr = sf.read(wav_path, dtype="float32", always_2d=True)
+            e = self._embed(np.ascontiguousarray(audio[:, 0]), sr)
+            if ss["cent"]:
+                sims = [float(c @ e) for c in ss["cent"]]
+                best = int(np.argmax(sims))
+                full = 0 < max_speakers < 5 and len(ss["cent"]) >= max_speakers
+                if sims[best] >= self.threshold or full:
+                    n = ss["n"][best]
+                    c = ss["cent"][best] * n + e
+                    ss["cent"][best] = c / (np.linalg.norm(c) + 1e-9)
+                    ss["n"][best] = n + 1
+                    ss["last"] = best
+                    return best
+            ss["cent"].append(e)
+            ss["n"].append(1)
+            ss["last"] = len(ss["cent"]) - 1
+            return ss["last"]
+
+
 def assign(segments, turns):
     """Gán người nói cho từng câu Whisper theo phần thời gian trùng nhiều nhất,
     rồi gộp các câu liền nhau của cùng một người thành một lượt nói."""
@@ -64,8 +115,12 @@ def assign(segments, turns):
     for s in out:
         spk = order[s["speaker"]]
         if turns_out and turns_out[-1]["speaker"] == spk and s["start"] - turns_out[-1]["end"] < 2.5:
-            turns_out[-1]["text"] += " " + s["text"]
-            turns_out[-1]["end"] = s["end"]
+            t = turns_out[-1]
+            para = t["text"].rsplit("\n\n", 1)[-1]
+            # xuống đoạn khi người nói ngừng lâu hoặc đoạn đã dài, cho dễ đọc
+            sep = "\n\n" if (s["start"] - t["end"] > 1.2 or len(para) > 350) else " "
+            t["text"] += sep + s["text"]
+            t["end"] = s["end"]
         else:
             turns_out.append({"speaker": spk, "start": s["start"], "end": s["end"], "text": s["text"]})
     return turns_out

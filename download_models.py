@@ -1,4 +1,4 @@
-"""Tải các mô hình cần thiết (chạy một lần, khoảng 1,7 GB; trên Mac chip M thêm 1,6 GB cho MLX)."""
+"""Tải các mô hình cần thiết (chạy một lần, khoảng 1,7 GB; trên Mac chip M thêm 1,6 GB bản MLX và 4,6 GB AI viết ghi chú)."""
 import os
 import platform
 import sys
@@ -43,4 +43,7 @@ if not (seg_dir / "model.onnx").exists():
     tar.unlink()
 fetch(f"{SHERPA}/speaker-recongition-models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx",
       MODELS / "3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx")
+if sys.platform == "darwin" and platform.machine() == "arm64" and os.environ.get("SKIP_AI") != "1":
+    print("4/4 AI viết ghi chú cuộc họp chạy trên máy (Qwen3-8B, khoảng 4,6 GB; bỏ qua: SKIP_AI=1)…", flush=True)
+    snapshot_download("mlx-community/Qwen3-8B-4bit")
 print("Xong. Chạy app: ./start.sh (Mac/Linux) hoặc start.bat (Windows)")
