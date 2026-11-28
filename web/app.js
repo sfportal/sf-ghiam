@@ -7,6 +7,10 @@
   ].forEach((id) => (E[id] = $(id)));
 
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  // Bản web trên điện thoại: nhận dạng của trình duyệt chiếm micro, nếu ghi âm song song thì file âm thanh
+  // gần như câm và chữ nhận dạng kém đi. Nên chỉ chép chữ, không ghi âm.
+  const textOnly = () => document.body.classList.contains("web-only") && MOBILE;
   const MIME = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find(
     (m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || "";
   const SR_LANG = { vi: "vi-VN", en: "en-US", zh: "zh-CN", auto: "vi-VN" };
@@ -363,7 +367,7 @@
         toast("Không có âm thanh: lúc chọn tab hoặc màn hình nhớ bật “Chia sẻ âm thanh”.", 5000); return;
       }
     }
-    if (src !== "screen") {
+    if (src !== "screen" && !textOnly()) {
       try {
         mic = await navigator.mediaDevices.getUserMedia({ audio: {
           deviceId: E.mic.value ? { exact: E.mic.value } : undefined,
@@ -402,19 +406,21 @@
       pending: 0, chain: Promise.resolve(), lastText: "", levelNow: 0, peak: 0.02, quietMs: 0, full: [], fullBlob: null };
 
     liveInit();
-    const full = new MediaRecorder(stream, MIME ? { mimeType: MIME } : undefined);
-    full.ondataavailable = (e) => e.data.size && st.full.push(e.data);
-    full.start(1000);
-    st.fullRec = full;
+    if (stream) {
+      const full = new MediaRecorder(stream, MIME ? { mimeType: MIME } : undefined);
+      full.ondataavailable = (e) => e.data.size && st.full.push(e.data);
+      full.start(1000);
+      st.fullRec = full;
+    } else toast("Trên điện thoại, bản web chỉ lưu chữ (không lưu âm thanh) để trình duyệt nghe rõ nhất.", 5000);
 
-    const an = ac.createAnalyser();
-    an.fftSize = 1024;
-    ac.createMediaStreamSource(stream).connect(an);
-    const buf = new Float32Array(an.fftSize);
+    const an = stream ? ac.createAnalyser() : null;
+    if (an) { an.fftSize = 1024; ac.createMediaStreamSource(stream).connect(an); }
+    const buf = new Float32Array(1024);
     st.tick = setInterval(() => {
-      an.getFloatTimeDomainData(buf);
-      let s = 0; for (const v of buf) s += v * v;
-      st.levelNow = Math.sqrt(s / buf.length);
+      let s = 0;
+      if (an) { an.getFloatTimeDomainData(buf); for (const v of buf) s += v * v; s /= buf.length; }
+      else s = st.live?.tail.previousElementSibling?.querySelector(".interim") ? 0.0004 + Math.random() * 0.002 : 0;
+      st.levelNow = Math.sqrt(s);
       st.peak = Math.max(st.levelNow, st.peak * 0.997, 0.004);
       const db = 20 * Math.log10(st.levelNow + 1e-6);
       drawWave(Math.max(0, Math.min(1, (db + 60) / 50)));
@@ -439,14 +445,14 @@
     st.stopChunks && st.stopChunks();
     st.sr && st.sr.stop();
     await new Promise((res) => {
-      if (st.fullRec.state === "inactive") return res();
+      if (!st.fullRec || st.fullRec.state === "inactive") return res();
       st.fullRec.onstop = res; st.fullRec.stop(); setTimeout(res, 3000);
     });
     st.tracks.forEach((t) => t.stop());
     st.ac.close(); st.wake && st.wake.release();
-    st.fullBlob = new Blob(st.full, { type: st.fullRec.mimeType || MIME });
+    st.fullBlob = st.fullRec ? new Blob(st.full, { type: st.fullRec.mimeType || MIME }) : null;
     st.duration = Date.now() - st.t0;
-    E.player.src = URL.createObjectURL(st.fullBlob);
+    if (st.fullBlob) E.player.src = URL.createObjectURL(st.fullBlob);
 
     E.recBtn.classList.remove("on"); E.recBtn.setAttribute("aria-label", "Bắt đầu ghi");
     E.recState.textContent = "Đã dừng · dài " + fmt(st.duration); E.recState.className = "rec-state";
@@ -464,7 +470,7 @@
     [E.saveBtn, E.sumBtn, E.copyPrompt, E.copyNotes].forEach((b) => (b.disabled = !on));
     // chữ thì tải / sao chép được cả khi đang ghi
     [E.dlBtn, E.copyText].forEach((b) => (b.disabled = false));
-    E.dlMenu.querySelector('[data-dl="audio"]').hidden = !on;
+    E.dlMenu.querySelector('[data-dl="audio"]').hidden = !(on && st?.fullBlob);
     E.finalBtn.disabled = !(on && server.whisper);
   }
   E.recBtn.addEventListener("click", () => (st && st.recording ? stop() : start()));
@@ -514,7 +520,7 @@
     if (!doc) return;
     E.live.hidden = true;
     E.dialog.hidden = false;
-    E.player.hidden = false;
+    E.player.hidden = !st?.fullBlob;
     // người nói
     const talk = doc.names.map(() => 0);
     doc.turns.forEach((t) => (talk[t.speaker] += t.end - t.start));
