@@ -284,7 +284,9 @@
       lastFinal = Date.now();
       autosave();
     };
+    let sessionStart = 0;
     const begin = () => {
+      sessionStart = Date.now();
       const r = new SR();
       r.lang = SR_LANG[getLang()]; r.continuous = !mobile; r.interimResults = true;
       done = 0;
@@ -292,7 +294,12 @@
         let pending = "";
         for (let k = done; k < e.results.length; k++) {
           const res = e.results[k];
-          if (res.isFinal && k === done) { commit(res[0].transcript); done++; }
+          if (res.isFinal && k === done) {
+            commit(res[0].transcript); done++;
+            // Phiên nhận dạng của Chrome càng dài càng chậm và kém chính xác: cứ khoảng 40 giây,
+            // tới chỗ hết câu thì khởi động lại phiên mới (chữ đã lưu không mất).
+            if (Date.now() - sessionStart > 40000) { try { r.stop(); } catch {} }
+          }
           else pending += " " + res[0].transcript;
         }
         showInterim(pending.trim());
