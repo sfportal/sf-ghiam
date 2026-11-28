@@ -186,3 +186,6 @@ textarea{flex:1;min-height:52vh;resize:vertical;font-size:15px;line-height:1.6;m
 .notes-view th,.notes-view td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
 .notes-view th{background:var(--bg);font-weight:600}
 .notes-view code{background:var(--bg);padding:1px 6px;border-radius:6px;font-size:13px}
+
+.restore{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.restore button{padding:5px 10px;font-size:13px}
