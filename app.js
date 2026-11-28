@@ -244,7 +244,7 @@
           headers: { "X-Lang": lang, "X-Session": String(st.t0), "X-Speakers": getSpk() },
         });
         const j = await r.json();
-        if (j.text) { liveAdd(j.text, j.speaker, j.lead > 1.0, at + (j.lead || 0) * 1000); st.lastText += " " + j.text; }
+        if (j.text) { liveAdd(j.text, j.speaker, j.lead > 1.0, at + (j.lead || 0) * 1000); st.lastText += " " + j.text; autosave(); }
         else if (j.heard > 0.8) {
           const cur = livePara(null, false);
           const u = document.createElement("span"); u.className = "unclear"; u.textContent = " (có tiếng nhưng nghe không rõ)";
@@ -256,35 +256,90 @@
   }
 
   function startBrowserSR() {
-    const r = new SR();
-    r.lang = SR_LANG[getLang()]; r.continuous = true; r.interimResults = true;
-    let interim = null, lastFinal = Date.now();
-    r.onresult = (e) => {
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const res = e.results[i], text = res[0].transcript.trim();
-        if (!interim) {
-          const pause = Date.now() - lastFinal > 1500;  // ngừng nói lâu: sang đoạn mới
-          const cur = livePara(0, pause && st.live.turns.length > 0);
-          interim = document.createElement("span"); interim.className = "interim";
-          cur.p.append(interim);
-        }
-        interim.textContent = (interim.previousSibling || interim.previousElementSibling ? " " : "") + text;
-        if (res.isFinal) {
-          const t = text.charAt(0).toUpperCase() + text.slice(1) + ".";
-          interim.remove(); interim = null;
-          liveAdd(t, 0, false);
-          lastFinal = Date.now();
-        }
+    // Điện thoại (Chrome Android, Safari iPhone) chạy chế độ liên tục rất chập chờn: lặp chữ hoặc xóa chữ cũ.
+    // Nên trên điện thoại nghe từng câu một rồi tự bật lại; câu nào xong là lưu ngay, không bao giờ xóa.
+    const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    let lastFinal = Date.now(), done = 0, interimEl = null, interimText = "", lastCommitted = "";
+    const showInterim = (text) => {
+      interimText = text;
+      if (!text) { if (interimEl) { interimEl.remove(); interimEl = null; } return; }
+      if (!interimEl) {
+        const pause = Date.now() - lastFinal > 1500;  // ngừng nói lâu: sang đoạn mới
+        const cur = livePara(0, pause && st.live.turns.length > 0);
+        interimEl = document.createElement("span"); interimEl.className = "interim";
+        cur.p.append(interimEl);
       }
-      E.live.scrollTop = E.live.scrollHeight;
+      interimEl.textContent = (interimEl.previousSibling ? " " : "") + text;
     };
-    r.onerror = (e) => {
-      if (e.error === "not-allowed") toast("Trình duyệt chặn nhận dạng giọng nói");
-      else if (e.error === "network") toast("Nhận dạng của trình duyệt cần Internet");
+    const commit = (text) => {
+      text = text.trim();
+      if (!text || text === lastCommitted) return;  // bỏ câu bị trình duyệt gửi lặp
+      showInterim("");
+      lastCommitted = text;
+      liveAdd(text.charAt(0).toUpperCase() + text.slice(1) + (/[.?!…]$/.test(text) ? "" : "."), 0, Date.now() - lastFinal > 1500 && st.live.turns.length > 0);
+      lastFinal = Date.now();
+      autosave();
     };
-    r.onend = () => { if (st && st.recording) { r.lang = SR_LANG[getLang()]; try { r.start(); } catch {} } };
-    r.start();
-    st.sr = r;
+    const begin = () => {
+      const r = new SR();
+      r.lang = SR_LANG[getLang()]; r.continuous = !mobile; r.interimResults = true;
+      done = 0;
+      r.onresult = (e) => {
+        let pending = "";
+        for (let k = done; k < e.results.length; k++) {
+          const res = e.results[k];
+          if (res.isFinal && k === done) { commit(res[0].transcript); done++; }
+          else pending += " " + res[0].transcript;
+        }
+        showInterim(pending.trim());
+        E.live.scrollTop = E.live.scrollHeight;
+      };
+      r.onerror = (e) => {
+        if (e.error === "not-allowed" || e.error === "service-not-allowed") toast("Trình duyệt chặn nhận dạng giọng nói. Hãy cho phép micro rồi thử lại.", 5000);
+        else if (e.error === "network") toast("Nhận dạng của trình duyệt cần Internet");
+      };
+      r.onend = () => {
+        if (interimText) commit(interimText);  // phiên nhận dạng kết thúc giữa chừng: giữ lại chữ đang hiện
+        if (st && st.recording) setTimeout(() => { if (st && st.recording) try { begin(); } catch {} }, 150);
+      };
+      try { r.start(); } catch {}
+      st.sr = r;
+    };
+    begin();
+  }
+
+  // ---------- lưu tự động trong trình duyệt (không mất khi tải lại trang) ----------
+  function autosave() {
+    if (!st?.live) return;
+    try {
+      localStorage.setItem("ghiam_last", JSON.stringify({
+        title: E.title.value.trim(), t0: st.t0, turns: st.live.turns, saved: Date.now(),
+      }));
+    } catch {}
+  }
+  function markDone() {  // đã tải về hoặc lưu: lần sau không hỏi khôi phục nữa
+    try { const l = JSON.parse(localStorage.getItem("ghiam_last") || "null"); if (l) { l.done = true; localStorage.setItem("ghiam_last", JSON.stringify(l)); } } catch {}
+  }
+  function offerRestore() {
+    let last;
+    try { last = JSON.parse(localStorage.getItem("ghiam_last") || "null"); } catch {}
+    if (!last || last.done || !last.turns?.some((t) => t.text.trim())) return;
+    const bar = document.createElement("div");
+    bar.className = "web-note restore";
+    bar.innerHTML = `Có bản ghi lúc <b>${new Date(last.t0).toLocaleString("vi-VN")}</b>${last.title ? " (" + esc(last.title) + ")" : ""} chưa tải về.
+      <button class="ghost" id="rsOpen">Mở lại</button> <button class="ghost" id="rsDl">Tải chữ (.txt)</button> <button class="ghost" id="rsDel">Bỏ</button>`;
+    $("tab-talk").prepend(bar);
+    const txt = () => last.turns.filter((t) => t.text.trim()).map((t) => `[${fmt(t.start * 1000)}] Người ${t.speaker + 1}: ${t.text.trim()}`).join("\n\n");
+    bar.querySelector("#rsDl").onclick = () => download(`ghi-am_${new Date(last.t0).toISOString().slice(0, 16).replace(/[:T]/g, "-")}.txt`, new Blob([txt()], { type: "text/plain;charset=utf-8" }));
+    bar.querySelector("#rsDel").onclick = () => { localStorage.removeItem("ghiam_last"); bar.remove(); };
+    bar.querySelector("#rsOpen").onclick = async () => {
+      bar.remove();
+      E.title.value = last.title || "";
+      st = { t0: last.t0, duration: Math.max(...last.turns.map((t) => t.end || t.start)) * 1000, live: { turns: last.turns } };
+      doc = liveDoc(); render(); setDone(true);
+      E.dlMenu.querySelector('[data-dl="audio"]').hidden = true; E.saveBtn.disabled = true; E.finalBtn.disabled = true; E.player.hidden = true;
+      await summarize();
+    };
   }
 
   // ---------- ghi âm ----------
@@ -337,6 +392,7 @@
 
     // dọn kết quả cũ
     doc = null;
+    document.querySelector(".restore")?.remove();
     E.live.hidden = false;
     E.dialog.hidden = true; E.dialog.innerHTML = ""; E.speakers.hidden = true;
     setNotes(""); E.saveMsg.textContent = ""; E.player.hidden = true;
@@ -405,7 +461,10 @@
   }
 
   function setDone(on) {
-    [E.saveBtn, E.dlBtn, E.copyText, E.sumBtn, E.copyPrompt, E.copyNotes].forEach((b) => (b.disabled = !on));
+    [E.saveBtn, E.sumBtn, E.copyPrompt, E.copyNotes].forEach((b) => (b.disabled = !on));
+    // chữ thì tải / sao chép được cả khi đang ghi
+    [E.dlBtn, E.copyText].forEach((b) => (b.disabled = false));
+    E.dlMenu.querySelector('[data-dl="audio"]').hidden = !on;
     E.finalBtn.disabled = !(on && server.whisper);
   }
   E.recBtn.addEventListener("click", () => (st && st.recording ? stop() : start()));
@@ -604,6 +663,7 @@
   document.addEventListener("click", () => (E.dlMenu.hidden = true));
   E.dlMenu.addEventListener("click", (e) => {
     const k = e.target.dataset.dl; if (!k) return;
+    if (!st?.recording) markDone();
     if (k === "txt") download(baseName() + ".txt", new Blob([dialogText()], { type: "text/plain;charset=utf-8" }));
     if (k === "md") download(baseName() + ".md", new Blob([E.notes.value], { type: "text/markdown;charset=utf-8" }));
     if (k === "audio") download(baseName() + "." + ((st?.fullBlob?.type || "").includes("mp4") ? "m4a" : "webm"), st.fullBlob);
@@ -615,10 +675,11 @@
     try {
       const j = await (await fetch("/api/save", { method: "POST", body: new Blob([meta, st.fullBlob]), headers: { "X-Meta-Length": String(meta.length) } })).json();
       if (j.error) throw new Error(j.error);
-      E.saveMsg.textContent = "Đã lưu vào: " + j.folder; toast("Đã lưu vào máy tính");
+      E.saveMsg.textContent = "Đã lưu vào: " + j.folder; toast("Đã lưu vào máy tính"); markDone();
     } catch (e) { toast("Lưu không được: " + e.message); }
   });
 
   window.addEventListener("beforeunload", (e) => { if (st?.recording) { e.preventDefault(); e.returnValue = ""; } });
   checkServer();
+  offerRestore();
 })();
